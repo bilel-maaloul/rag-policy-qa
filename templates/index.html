@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Policy QA RAG Demo</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- TailwindCSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 min-h-screen flex flex-col items-center p-4">
+  <div class="max-w-2xl w-full bg-white rounded-xl shadow-lg p-8 mt-10">
+    <!-- RAG Demo -->
+    <h1 class="text-2xl font-bold text-blue-700 mb-4 flex items-center">
+      <span class="mr-2">Policy QA RAG Demo</span>
+      <svg class="w-7 h-7 inline text-blue-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M8 12l6-6M8 12l6 6" /></svg>
+    </h1>
+    <form id="qa-form" class="mb-4 flex flex-col gap-3">
+      <input 
+        id="question" 
+        name="question" 
+        type="text" 
+        placeholder="Ask a policy question..." 
+        class="p-3 border border-gray-200 rounded shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-300 bg-gray-50"
+        autocomplete="off">
+      <div class="flex gap-2">
+        <button type="submit" class="px-6 py-2 bg-blue-600 text-white font-medium rounded hover:bg-blue-700">Ask</button>
+        <button type="button" id="clear-btn" class="px-4 py-2 bg-gray-200 text-gray-700 rounded hover:bg-gray-300 border border-gray-200">Clear</button>
+      </div>
+    </form>
+    <div id="result" class="mt-6 hidden">
+      <div id="answer-block" class="mb-4"></div>
+      <div id="json-block" class="bg-gray-100 rounded p-3 text-xs font-mono overflow-x-auto"></div>
+    </div>
+  </div>
+
+  <!-- Evaluation Panel -->
+  <div class="max-w-2xl w-full bg-white rounded-xl shadow-lg p-8 mt-8">
+    <div class="flex items-center justify-between">
+      <h2 class="text-lg font-bold text-green-700">Batch Evaluation</h2>
+      <button id="eval-btn" class="px-5 py-2 bg-green-600 text-white font-medium rounded hover:bg-green-700">Run Evaluation</button>
+    </div>
+    <div id="eval-status" class="mt-3 text-sm text-gray-500"></div>
+    <div id="eval-results" class="mt-4"></div>
+  </div>
+
+<script>
+document.getElementById("qa-form").onsubmit = async function(e) {
+  e.preventDefault();
+  let resultDiv = document.getElementById("result");
+  let answerBlock = document.getElementById("answer-block");
+  let jsonBlock = document.getElementById("json-block");
+  resultDiv.classList.add("hidden");
+  answerBlock.innerHTML = "<div class='text-sm text-gray-500'>Loading...</div>";
+  jsonBlock.innerHTML = "";
+  try {
+    let form = new FormData(this);
+    let res = await fetch("/ask", { method: "POST", body: form });
+    let data = await res.json();
+    if (data.error) {
+      answerBlock.innerHTML = "<div class='text-red-600 font-semibold'>" + data.error + "</div>";
+      return;
+    }
+    let html = "";
+    if (data.refusal) {
+      html += `<div class="mb-2"><span class="inline-block px-2 py-1 text-xs bg-red-100 text-red-700 rounded">Refusal</span> <span class="ml-2 text-gray-700 font-medium">${data.answer}</span></div>`;
+      if (data.refusal_reason)
+        html += `<div class="text-xs text-gray-500 mb-2">Reason: <code>${data.refusal_reason}</code></div>`;
+    } else {
+      html += `<div class="text-lg font-medium mb-2 text-blue-900">${data.answer}</div>`;
+    }
+    html += `<div class="flex flex-wrap gap-2 items-center mb-1">`;
+    html += `<div class="rounded bg-blue-50 text-blue-900 px-2 text-xs">Confidence: <b>${(data.confidence*100).toFixed(1)}%</b></div>`;
+    if (Array.isArray(data.citations) && data.citations.length > 0) {
+      html += `<div class="flex gap-1 items-center"><span class="font-semibold text-gray-700 text-xs">Citations:</span>`;
+      data.citations.forEach((c, i) => {
+        html += `<span class="px-2 py-1 bg-gray-200 text-gray-800 rounded text-xs font-mono" title="Chunk ${c.chunk_id}">${c.doc}</span>`;
+      });
+      html += `</div>`;
+      // Show snippet/quote:
+      html += `<div class="text-xs text-gray-500 mt-1">`;
+      data.citations.forEach((c, i) => {
+        html += `<div class="mb-1">↳ <span class="italic text-gray-700">"${c.quote}"</span></div>`;
+      });
+      html += `</div>`;
+    }
+    html += `</div>`;
+    answerBlock.innerHTML = html;
+    jsonBlock.innerText = JSON.stringify(data, null, 2);
+    resultDiv.classList.remove("hidden");
+  } catch (err) {
+    answerBlock.innerHTML = "<div class='text-red-600 font-semibold'>Error: " + err + "</div>";
+  }
+};
+
+document.getElementById("clear-btn").onclick = function() {
+  document.getElementById("question").value = "";
+  document.getElementById("result").classList.add("hidden");
+  document.getElementById("answer-block").innerHTML = "";
+  document.getElementById("json-block").innerHTML = "";
+  document.getElementById("question").focus();
+};
+
+// ----- Evaluation JS ----
+document.getElementById("eval-btn").onclick = async function() {
+  let btn = this;
+  let status = document.getElementById("eval-status");
+  let resultsDiv = document.getElementById("eval-results");
+  btn.disabled = true;
+  status.textContent = "Running evaluation, this may take a minute...";
+  resultsDiv.innerHTML = "";
+  try {
+    let res = await fetch("/evaluate", {method:"POST"});
+    let data = await res.json();
+    status.innerHTML = `<span class="text-green-800">Evaluation finished!</span>`;
+
+    // Summary
+    let s = data.summary;
+    let html = `<div class="mb-4"><b>Pass Rate:</b> ${Math.round(s.pass_rate*100)}%
+      &nbsp; | &nbsp; <b>Citation Precision:</b> ${(s.avg_citation_precision*100).toFixed(1)}%
+      &nbsp; | &nbsp; <b>Refusal Accuracy:</b> ${(s.refusal_accuracy*100).toFixed(1)}%</div>`;
+
+    // Table of results
+    html += `<div class="overflow-x-auto"><table class="min-w-full text-xs border-collapse border">
+    <thead><tr class="bg-green-100 text-gray-900">
+      <th class="p-2 border">Result</th>
+      <th class="p-2 border">Question</th>
+      <th class="p-2 border">Confidence</th>
+      <th class="p-2 border">Refusal</th>
+      <th class="p-2 border">Answer (snippet)</th>
+      <th class="p-2 border">Notes</th>
+    </tr></thead><tbody>`;
+
+    data.results.forEach(r => {
+      html += `<tr class="${r.passed ? 'bg-green-50' : 'bg-red-50'}">
+        <td class="border px-2">${r.passed ? '✅' : '❌'}</td>
+        <td class="border p-2 text-xs">${r.question}</td>
+        <td class="border p-2">${(r.confidence*100).toFixed(0)}%</td>
+        <td class="border px-2">${r.refusal ? '<span class="text-red-700">Yes</span>' : '<span class="text-green-700">No</span>'}</td>
+        <td class="border px-2">${r.answer.length > 90 ? r.answer.slice(0,85)+'...' : r.answer}</td>
+        <td class="border p-2 text-xs">${r.notes}</td>
+      </tr>`;
+    });
+
+    html += "</tbody></table></div>";
+
+    // Show up to 3 failures with details
+    if (data.failures && data.failures.length) {
+      html += `<div class="mt-8"><b>Failure Examples:</b>`;
+      data.failures.slice(0,3).forEach((fail, i) => {
+        html += `<div class="mt-2 p-2 bg-red-50 rounded shadow">
+          <b>Q${i + 1}:</b> <span class="text-red-900">${fail.question}</span><br>
+          <b>Expected Refuse:</b> ${fail.expected_refuse ? 'Yes' : 'No'}<br>
+          <b>Actual Refuse:</b> ${fail.actual_refuse ? 'Yes' : 'No'}<br>
+          <b>Notes:</b> <span class="text-xs">${fail.notes}</span><br>
+          <b>Answer:</b> <span class="text-xs">${fail.answer.slice(0,150)}...</span>
+        </div>`;
+      });
+      html += "</div>";
+    }
+    resultsDiv.innerHTML = html;
+  } catch(err) {
+    status.textContent = "Error: "+err;
+    resultsDiv.innerHTML = "";
+  }
+  btn.disabled = false;
+};
+</script>
+</body>
+</html>

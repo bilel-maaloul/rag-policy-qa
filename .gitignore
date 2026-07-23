@@ -1,0 +1,50 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+*.egg
+*.whl
+
+# --- Virtual environment ---
+venv/
+.virtualenv/
+.env/
+env/
+
+# --- Environment / Secrets ---
+.env
+src/core/.env
+
+# --- IDE / Editor ---
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.sublime-*
+
+# --- OS junk ---
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# --- Logs ---
+*.log
+Ai_log.md
+
+# --- Jupyter / notebooks ---
+.ipynb_checkpoints/
+
+# --- Evaluation artifacts (regenerated on each run) ---
+eval_results/
+
+# --- Large media files ---
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.webm
